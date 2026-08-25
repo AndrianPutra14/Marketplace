@@ -91,8 +91,14 @@ router.post("/create-transaction", auth, (req, res) => {
     },
   };
 
+  console.log(`[Midtrans] Creating transaction ${transactionId}, amount: ${Math.round(grandTotal)}`);
+  console.log(`[Midtrans] Items:`, JSON.stringify(itemDetails));
+
   snap.createTransaction(parameter)
     .then((transaction) => {
+      console.log(`[Midtrans] ✅ Snap token created: ${transaction.token}`);
+      console.log(`[Midtrans] Redirect URL: ${transaction.redirect_url}`);
+
       // Save transaction token to each order
       const updateOrder = db.prepare("UPDATE orders SET midtrans_token = ?, midtrans_transaction_id = ? WHERE id = ?");
       for (const order of orders) {
@@ -109,7 +115,10 @@ router.post("/create-transaction", auth, (req, res) => {
       });
     })
     .catch((err) => {
-      console.error("Midtrans create transaction error:", err);
+      console.error("[Midtrans] ❌ Create transaction error:", err.message);
+      if (err.ApiResponse) {
+        console.error("[Midtrans] API Response:", JSON.stringify(err.ApiResponse));
+      }
       res.status(500).json({ success: false, message: "Gagal membuat transaksi pembayaran" });
     });
 });
@@ -221,11 +230,13 @@ router.post("/confirm", auth, async (req, res) => {
 
   try {
     // Check actual status from Midtrans API
+    console.log(`[Midtrans Confirm] Checking status for: ${transaction_id}`);
     const statusResponse = await coreApi.transaction.status(transaction_id);
     const transactionStatus = statusResponse.transaction_status;
     const fraudStatus = statusResponse.fraud_status;
 
     console.log(`[Midtrans Confirm] Transaction ${transaction_id}: status=${transactionStatus}, fraud=${fraudStatus}`);
+    console.log(`[Midtrans Confirm] Full response:`, JSON.stringify(statusResponse, null, 2));
 
     const updateOrderStatus = db.prepare("UPDATE orders SET status = ?, payment_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
 
@@ -234,11 +245,13 @@ router.post("/confirm", auth, async (req, res) => {
         for (const order of orders) {
           updateOrderStatus.run("confirmed", "paid", order.id);
         }
+        console.log(`[Midtrans Confirm] ✅ Orders marked as PAID`);
       }
     } else if (transactionStatus === "pending") {
       for (const order of orders) {
         updateOrderStatus.run("pending", "unpaid", order.id);
       }
+      console.log(`[Midtrans Confirm] ⏳ Orders still PENDING`);
     } else if (transactionStatus === "deny" || transactionStatus === "cancel" || transactionStatus === "expire") {
       for (const order of orders) {
         updateOrderStatus.run("cancelled", "failed", order.id);
@@ -246,6 +259,7 @@ router.post("/confirm", auth, async (req, res) => {
         const restoreStock = db.prepare("UPDATE products SET stock = stock + ?, sold = sold - ? WHERE id = ?");
         items.forEach(i => restoreStock.run(i.quantity, i.quantity, i.product_id));
       }
+      console.log(`[Midtrans Confirm] ❌ Orders CANCELLED`);
     }
 
     res.json({
@@ -258,13 +272,16 @@ router.post("/confirm", auth, async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("[Midtrans Confirm] Error:", err.message);
-    // If Midtrans API fails, fallback: just mark as paid from client-side confirmation
-    const updateOrderStatus = db.prepare("UPDATE orders SET status = ?, payment_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-    for (const order of orders) {
-      updateOrderStatus.run("confirmed", "paid", order.id);
+    // DO NOT mark as paid when API fails — log the error for debugging
+    console.error("[Midtrans Confirm] ❌ API Error:", err.message);
+    if (err.ApiResponse) {
+      console.error("[Midtrans Confirm] API Response:", JSON.stringify(err.ApiResponse));
     }
-    res.json({ success: true, data: { transaction_id, message: "Pembayaran dikonfirmasi" } });
+    res.status(500).json({
+      success: false,
+      message: `Gagal verifikasi pembayaran: ${err.message}`,
+      debug: err.ApiResponse || null,
+    });
   }
 });
 

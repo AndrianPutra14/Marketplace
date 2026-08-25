@@ -7,9 +7,9 @@ const midtransClient = require("midtrans-client");
 // ⚠️ SANDBOX keys harus diawali "SB-" contoh: SB-Mid-server-xxx
 // Keys tanpa "SB-" adalah PRODUCTION keys dan tidak akan muncul di sandbox dashboard
 // Dapatkan di: https://dashboard.sandbox.midtrans.com → Pengaturan → Access Keys
-const MIDTRANS_SERVER_KEY = process.env.MIDTRANS_SERVER_KEY || "";
-const MIDTRANS_CLIENT_KEY = process.env.MIDTRANS_CLIENT_KEY || "";
-const IS_PRODUCTION = false;
+const MIDTRANS_SERVER_KEY = process.env.MIDTRANS_SERVER_KEY || "YOUR_MIDTRANS_SERVER_KEY";
+const MIDTRANS_CLIENT_KEY = process.env.MIDTRANS_CLIENT_KEY || "YOUR_MIDTRANS_CLIENT_KEY";
+const IS_PRODUCTION = process.env.MIDTRANS_IS_PRODUCTION === "true";
 
 // Create Snap API instance
 const snap = new midtransClient.Snap({
